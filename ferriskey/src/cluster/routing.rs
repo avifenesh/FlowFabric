@@ -872,7 +872,12 @@ impl RoutingInfo {
                     .and_then(|x| std::str::from_utf8(x).ok())
                     .and_then(|x| x.parse::<u64>().ok())?;
                 if key_count == 0 {
-                    Some(RoutingInfo::SingleNode(SingleNodeRoutingInfo::Random))
+                    let route = if is_readonly_cmd(cmd) {
+                        SingleNodeRoutingInfo::Random
+                    } else {
+                        SingleNodeRoutingInfo::RandomPrimary
+                    };
+                    Some(RoutingInfo::SingleNode(route))
                 } else {
                     r.arg_idx(3).map(|key| RoutingInfo::for_key(cmd, key))
                 }
@@ -1511,6 +1516,30 @@ mod tests_routing {
     use std::sync::{Arc, RwLock};
 
     #[test]
+    fn zero_key_writable_function_routes_only_to_a_primary() {
+        for name in ["FCALL", "EVAL", "EVALSHA"] {
+            let mut call = cmd(name);
+            call.arg("fixture").arg(0);
+            assert_eq!(
+                RoutingInfo::for_routable(&call),
+                Some(RoutingInfo::SingleNode(
+                    SingleNodeRoutingInfo::RandomPrimary
+                )),
+                "{name}"
+            );
+        }
+        for name in ["FCALL_RO", "EVAL_RO", "EVALSHA_RO"] {
+            let mut call = cmd(name);
+            call.arg("fixture").arg(0);
+            assert_eq!(
+                RoutingInfo::for_routable(&call),
+                Some(RoutingInfo::SingleNode(SingleNodeRoutingInfo::Random)),
+                "{name}"
+            );
+        }
+    }
+
+    #[test]
     fn test_routing_info_mixed_capatalization() {
         let mut upper = cmd("XREAD");
         upper.arg("STREAMS").arg("foo").arg(0);
@@ -1556,7 +1585,7 @@ mod tests_routing {
         test_cmd.arg("GROUPS").arg("FOOBAR");
         test_cmds.push(test_cmd);
 
-        // Routing key is 3rd or 4th arg (3rd = "0" == RoutingInfo::SingleNode(SingleNodeRoutingInfo::Random))
+        // A writable script with zero keys uses a random primary.
         test_cmd = cmd("EVAL");
         test_cmd.arg("FOO").arg("0").arg("BAR");
         test_cmds.push(test_cmd);
@@ -1646,7 +1675,7 @@ mod tests_routing {
         ] {
             assert_eq!(
                 RoutingInfo::for_routable(cmd),
-                Some(RoutingInfo::SingleNode(SingleNodeRoutingInfo::Random))
+                Some(RoutingInfo::SingleNode(SingleNodeRoutingInfo::RandomPrimary))
             );
         }
 
