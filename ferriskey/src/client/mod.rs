@@ -744,7 +744,8 @@ impl Client {
                 }
             }
 
-            cmd.set_inflight_tracker(tracker);
+            let tracked = cmd.set_inflight_tracker(tracker);
+            let cmd = tracked.command();
 
             // Clone compression_manager reference only if compression is enabled
             let compression_manager = if self.is_compression_enabled() {
@@ -842,11 +843,8 @@ impl Client {
                     tokio::select! {
                         result = &mut execute => result?,
                         _ = tokio::time::sleep(duration) => {
-                            // User timeout — execute future is dropped. A clone
-                            // of the InflightRequestTracker was already attached
-                            // to cmd via set_inflight_tracker, so the tracker
-                            // (and its slot guard) lives until the caller drops
-                            // their Cmd — independent of this future's drop.
+                            // Any command copies still in the internal pipeline
+                            // retain their own inflight tracker after this timeout.
                             tracing::warn!(
                                 target: "ferriskey",
                                 event = "timeout",

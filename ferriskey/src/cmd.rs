@@ -462,8 +462,28 @@ impl Cmd {
     /// Attach an inflight slot tracker. The slot is released when the last
     /// clone of this Cmd (or its `Arc<Cmd>`) is dropped.
     #[inline]
-    pub(crate) fn set_inflight_tracker(&mut self, tracker: crate::value::InflightRequestTracker) {
+    pub(crate) fn set_inflight_tracker(
+        &mut self,
+        tracker: crate::value::InflightRequestTracker,
+    ) -> TrackedCommand<'_> {
         self.inflight_tracker = Some(tracker);
+        TrackedCommand(self)
+    }
+}
+
+/// The caller can retain the command after dispatch. Only copies still doing
+/// work may retain its slot when the dispatch succeeds, times out or is dropped.
+pub(crate) struct TrackedCommand<'a>(&'a mut Cmd);
+
+impl TrackedCommand<'_> {
+    pub(crate) fn command(&self) -> &Cmd {
+        self.0
+    }
+}
+
+impl Drop for TrackedCommand<'_> {
+    fn drop(&mut self) {
+        self.0.inflight_tracker = None;
     }
 }
 

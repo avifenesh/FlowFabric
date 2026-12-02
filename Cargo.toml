@@ -88,3 +88,6 @@ tokio-stream = "0.1"
 # root so any future consumer (ff-server, migration CLI) picks up
 # the same version/features.
 sqlx = { version = "0.9.1", default-features = false }
+
+[profile.dev]
+debug = "line-tables-only"

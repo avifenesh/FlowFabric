@@ -320,8 +320,9 @@ mod standalone_client_tests {
     fn test_read_from_replica_az_affinity() {
         test_read_from_replica(ReadFromReplicaTestConfig {
             read_from: ReadFrom::AZAffinity("us-east-1a".to_string()),
+            number_of_requests_sent: 6,
             expected_primary_reads: 0,
-            expected_replica_reads: vec![1, 1, 1],
+            expected_replica_reads: vec![2, 2, 2],
             ..Default::default()
         });
     }
@@ -332,8 +333,9 @@ mod standalone_client_tests {
     fn test_read_from_replica_az_affinity_replicas_and_primary() {
         test_read_from_replica(ReadFromReplicaTestConfig {
             read_from: ReadFrom::AZAffinityReplicasAndPrimary("us-east-1a".to_string()),
+            number_of_requests_sent: 6,
             expected_primary_reads: 0,
-            expected_replica_reads: vec![1, 1, 1],
+            expected_replica_reads: vec![2, 2, 2],
             ..Default::default()
         });
     }

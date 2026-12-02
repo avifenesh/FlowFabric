@@ -11,40 +11,31 @@
 
 use ferriskey::Value;
 use ff_core::keys::{ExecKeyContext, IndexKeys};
-use ff_core::partition::{execution_partition, PartitionConfig};
+use ff_core::partition::execution_partition;
 use ff_core::types::*;
 use ff_test::fixtures::TestCluster;
 
-const LANE: &str = "cnvb-lane";
-const NS: &str = "cnvb-ns";
-const WORKER: &str = "cnvb-worker";
-const WORKER_INST: &str = "cnvb-worker-1";
-
-fn config() -> PartitionConfig {
-    ff_test::fixtures::TEST_PARTITION_CONFIG
-}
-
-async fn build_worker() -> ff_sdk::FlowFabricWorker {
+async fn build_worker(tc: &TestCluster) -> ff_sdk::FlowFabricWorker {
     let cfg = ff_sdk::WorkerConfig {
         backend: Some(ff_test::fixtures::backend_config_from_env()),
-        worker_id: WorkerId::new(WORKER),
-        worker_instance_id: WorkerInstanceId::new(WORKER_INST),
-        namespace: Namespace::new(NS),
-        lanes: vec![LaneId::new(LANE)],
+        worker_id: WorkerId::new(tc.test_prefix()),
+        worker_instance_id: WorkerInstanceId::new(tc.test_prefix()),
+        namespace: tc.test_namespace(),
+        lanes: vec![tc.test_lane()],
         capabilities: Vec::new(),
         lease_ttl_ms: 30_000,
         claim_poll_interval_ms: 100,
         max_concurrent_tasks: 10,
-        partition_config: None,
+        partition_config: Some(*tc.partition_config()),
     };
     ff_sdk::FlowFabricWorker::connect(cfg).await.unwrap()
 }
 
 async fn seed_eligible_execution(tc: &TestCluster, eid: &ExecutionId) {
-    let partition = execution_partition(eid, &config());
+    let partition = execution_partition(eid, tc.partition_config());
     let ctx = ExecKeyContext::new(&partition, eid);
     let idx = IndexKeys::new(&partition);
-    let lane_id = LaneId::new(LANE);
+    let lane_id = tc.test_lane();
 
     let keys: Vec<String> = vec![
         ctx.core(),
@@ -58,8 +49,8 @@ async fn seed_eligible_execution(tc: &TestCluster, eid: &ExecutionId) {
     ];
     let args: Vec<String> = vec![
         eid.to_string(),
-        NS.to_owned(),
-        LANE.to_owned(),
+        tc.test_namespace().as_str().to_owned(),
+        lane_id.as_str().to_owned(),
         "cnvb".to_owned(),
         "0".to_owned(),
         "cnvb-runner".to_owned(),
@@ -84,15 +75,14 @@ async fn seed_eligible_execution(tc: &TestCluster, eid: &ExecutionId) {
 #[serial_test::serial]
 async fn claim_next_via_backend_claims_eligible_execution() {
     let tc = TestCluster::connect().await;
-    tc.cleanup().await;
 
     let eid = tc.new_execution_id();
     seed_eligible_execution(&tc, &eid).await;
 
-    let worker = build_worker().await;
+    let worker = build_worker(&tc).await;
     // Scan multiple times — the scanner covers PARTITION_SCAN_CHUNK
     // partitions per call; our eid may not be on the first window.
-    let max_polls = ((config().num_flow_partitions as usize) / 32) + 2;
+    let max_polls = (worker.partition_config().num_flow_partitions as usize).div_ceil(32);
     let mut claimed = None;
     for _ in 0..max_polls {
         if let Some(task) = worker.claim_next_via_backend().await.expect("claim ok") {
@@ -111,9 +101,8 @@ async fn claim_next_via_backend_claims_eligible_execution() {
 #[serial_test::serial]
 async fn claim_next_via_backend_returns_none_when_idle() {
     let tc = TestCluster::connect().await;
-    tc.cleanup().await;
 
-    let worker = build_worker().await;
+    let worker = build_worker(&tc).await;
     // One poll on an empty cluster — expect None (no eligible work in
     // this partition window). Full-sweep not needed to pin the idle
     // semantic.

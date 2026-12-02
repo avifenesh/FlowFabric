@@ -315,6 +315,29 @@ pub(crate) mod shared_client_tests {
     #[rstest]
     #[serial_test::serial]
     #[timeout(SHORT_CLUSTER_TEST_TIMEOUT)]
+    fn completed_command_releases_its_inflight_slot() {
+        block_on_all(async {
+            let basics = setup_test_basics(
+                false,
+                TestConfiguration {
+                    shared_server: true,
+                    ..Default::default()
+                },
+            )
+            .await;
+            let mut client = basics.client;
+            let initial = client.available_inflight_count();
+            let mut command = ferriskey::cmd("PING");
+            client.send_command(&mut command, None).await.unwrap();
+            assert_eq!(client.available_inflight_count(), initial);
+            client.send_command(&mut command, None).await.unwrap();
+            assert_eq!(client.available_inflight_count(), initial);
+        });
+    }
+
+    #[rstest]
+    #[serial_test::serial]
+    #[timeout(SHORT_CLUSTER_TEST_TIMEOUT)]
     fn test_client_handle_concurrent_workload_without_dropping_or_changing_values(
         #[values(false, true)] use_tls: bool,
         #[values(false, true)] use_cluster: bool,

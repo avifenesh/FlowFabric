@@ -397,6 +397,9 @@ impl StandaloneClient {
 
             // Calculate index based on initial index and check count.
             let index = (initial_index + retries) % self.inner.nodes.len();
+            if index == self.inner.primary_index {
+                continue;
+            }
             let replica = &self.inner.nodes[index];
 
             // Attempt to get a connection and retrieve the replica's AZ.
@@ -428,12 +431,15 @@ impl StandaloneClient {
         loop {
             retries = retries.saturating_add(1);
             // Looped through all replicas; no connected replica found in the same AZ.
-            if retries >= self.inner.nodes.len() {
+            if retries > self.inner.nodes.len() {
                 break;
             }
 
             // Calculate index based on initial index and check count.
             let index = (initial_index + retries) % self.inner.nodes.len();
+            if index == self.inner.primary_index {
+                continue;
+            }
             let replica = &self.inner.nodes[index];
 
             // Attempt to get a connection and retrieve the replica's AZ.

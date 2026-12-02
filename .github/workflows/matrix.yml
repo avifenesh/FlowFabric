@@ -94,6 +94,8 @@ on:
       - '.github/release-drafter.yml'
 
 env:
+  CARGO_INCREMENTAL: "0"
+  CARGO_PROFILE_DEV_DEBUG: "0"
   CARGO_TERM_COLOR: always
   RUSTFLAGS: ""
 
@@ -275,13 +277,22 @@ jobs:
         # init lines or test helpers) that the no-feature run cannot see.
         run: cargo clippy -p ferriskey --all-targets --features iam -- -D warnings
 
+      - name: Install cargo-nextest
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: cargo-nextest
+
       - name: Unit tests
         env:
           FF_HOST: 127.0.0.1
           FF_PORT: ${{ matrix.mode == 'cluster' && '7000' || '6379' }}
           FF_CLUSTER: ${{ matrix.mode == 'cluster' && '1' || '0' }}
         run: |
-          cargo test \
+          cargo nextest run --profile ci --locked \
+            -p ff-core -p ff-script -p ff-engine -p ff-scheduler \
+            -p ff-sdk -p ff-server \
+            --features ff-sdk/direct-valkey-claim
+          cargo test --doc --locked \
             -p ff-core -p ff-script -p ff-engine -p ff-scheduler \
             -p ff-sdk -p ff-server \
             --features ff-sdk/direct-valkey-claim
@@ -646,31 +657,14 @@ jobs:
       - uses: Swatinem/rust-cache@98c8021b550208e191a6a3145459bfc9fb29c4c0  # v2.8.0
         with:
           key: feature-propagation-${{ matrix.crate }}
-      - name: cargo check --no-default-features
+      - name: Install cargo-hack
+        uses: taiki-e/install-action@43dc658ea8a4fa76c68a84c0acd17c34169b6e2a # v2
+        with:
+          tool: cargo-hack
+      - name: Check each feature independently
         env:
           CRATE: ${{ matrix.crate }}
-        run: cargo check -p "$CRATE" --no-default-features
-      - name: cargo check --no-default-features --features <each>
-        env:
-          CRATE: ${{ matrix.crate }}
-        # Extract feature keys from `cargo metadata` for $CRATE and
-        # exercise each one in isolation. `default` is skipped —
-        # that's the opt-in alias, already exercised above via
-        # `--no-default-features`.
-        run: |
-          feats=$(cargo metadata --no-deps --format-version 1 \
-            | python3 -c "import sys,json,os; m=json.load(sys.stdin); \
-                p=[x for x in m['packages'] if x['name']==os.environ['CRATE']][0]; \
-                print('\n'.join(f for f in p['features'] if f!='default'))")
-          if [ -z "$feats" ]; then
-            echo "no non-default features for $CRATE — nothing to do"
-            exit 0
-          fi
-          while IFS= read -r feat; do
-            [ -z "$feat" ] && continue
-            echo "== cargo check -p $CRATE --no-default-features --features $feat =="
-            cargo check -p "$CRATE" --no-default-features --features "$feat"
-          done <<< "$feats"
+        run: cargo hack check --locked -p "$CRATE" --each-feature --no-dev-deps --exclude-features default
 
   # RFC-023 Phase 4a — ff-core feature-leak guard. The agnostic-SDK
   # compile anchor (`ff-sdk --no-default-features --features sqlite`)
