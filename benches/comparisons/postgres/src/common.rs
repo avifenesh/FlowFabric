@@ -112,7 +112,7 @@ pub async fn bulk_seed(
                 b + 1, b + 2, b + 3, created,
             ));
         }
-        let mut stmt = sqlx::query(&q);
+        let mut stmt = sqlx::query(sqlx::AssertSqlSafe(q));
         for id in &ids {
             stmt = stmt.bind(id).bind(lane).bind(&caps_vec);
         }

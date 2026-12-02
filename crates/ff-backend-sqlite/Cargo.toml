@@ -27,19 +27,12 @@ suspension = ["ff-core/suspension"]
 # impl honours the same `EngineBackend` method surface. Trait impl
 # bodies arrive in Phase 2+; Phase 1a returns `EngineError::Unavailable`
 # from every method except `capabilities()` + `prepare()`.
-ff-core = { version = "0.15.0", path = "../ff-core", default-features = false, features = ["core"] }
+ff-core = { version = "0.16.0", path = "../ff-core", default-features = false, features = ["core"] }
 
-# SQLite transport. Bundled SQLite is deliberately selected to decouple
-# the backend from the operating distro's libsqlite3 version — RFC-023
-# §7.1 owner recommendation. JSON1 + RETURNING (>= 3.35) rely on this.
+# Bundle SQLite so every deployment uses the same engine. SQLx 0.9.1 also
+# accepts pre-3.54 SQLite, so pin the fixed range here for downstream builds.
 sqlx = { workspace = true, features = ["sqlite", "runtime-tokio", "macros", "migrate", "json", "uuid"] }
-# Explicit `libsqlite3-sys` dep with the `bundled` feature enabled. sqlx
-# 0.8 does not expose a `sqlite-bundled` feature alias, so bundled-mode
-# has to be turned on via a direct dep + Cargo's feature unification.
-# Without this, sqlx's `sqlite` feature pulls `libsqlite3-sys` in
-# system-link mode and the "bundled" claim in the comment above silently
-# does not hold. Version pin must match the one sqlx 0.8 resolves to.
-libsqlite3-sys = { version = "0.30", features = ["bundled"] }
+libsqlite3-sys = { version = ">=0.39, <0.41", features = ["bundled"] }
 
 async-trait = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }

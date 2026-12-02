@@ -112,24 +112,35 @@ async fn migrations_apply_and_schema_is_present() {
 
 #[tokio::test]
 #[serial(ff_dev_mode)]
-async fn sqlx_migration_ledger_records_all_14() {
-    // Naming kept for git-diff continuity; the real count floats as
-    // new migrations land. Current set: 0001..=0014 + 0016 (RFC-020
-    // Wave 9 follow-up #356) + 0017 (RFC-024 PR-E claim-grant table).
-    // 0015 was reserved for RFC-024 but 0016 landed first; RFC-024
-    // PR-E lands on 0017 to avoid sequence collisions.
+async fn bundled_sqlite_includes_the_wal_fix() {
     let backend = fresh_backend().await;
-    let pool = backend.pool_for_test();
+    let version: String = sqlx::query_scalar("SELECT sqlite_version()")
+        .fetch_one(backend.pool_for_test())
+        .await
+        .expect("read linked SQLite version");
+    let components: Vec<u32> = version
+        .split('.')
+        .map(|part| part.parse().expect("numeric SQLite version"))
+        .collect();
+    assert!(components.as_slice() >= &[3, 54, 0], "SQLite {version}");
+}
 
-    let (count,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM _sqlx_migrations WHERE success = 1")
-            .fetch_one(pool)
-            .await
-            .expect("query _sqlx_migrations");
-    assert_eq!(
-        count, 19,
-        "expected 19 successful migrations (0001..=0014 + 0016 + 0017 + 0018 + 0020 + 0021), got {count}"
-    );
+#[tokio::test]
+#[serial(ff_dev_mode)]
+async fn sqlx_migration_ledger_records_every_bundled_migration() {
+    let backend = fresh_backend().await;
+    let applied: Vec<i64> = sqlx::query_scalar(
+        "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version",
+    )
+    .fetch_all(backend.pool_for_test())
+    .await
+    .expect("query _sqlx_migrations");
+    let expected: Vec<_> = sqlx::migrate!("./migrations")
+        .iter()
+        .filter(|migration| !migration.migration_type.is_down_migration())
+        .map(|migration| migration.version)
+        .collect();
+    assert_eq!(applied, expected);
 }
 
 #[tokio::test]

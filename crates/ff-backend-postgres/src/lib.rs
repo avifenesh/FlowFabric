@@ -1825,7 +1825,7 @@ impl EngineBackend for PostgresBackend {
             "SELECT {projection_sql} FROM ff_exec_core \
              WHERE partition_key = $1 AND execution_id = $2"
         );
-        let row_opt = sqlx::query(&query)
+        let row_opt = sqlx::query(sqlx::AssertSqlSafe(query))
             .bind(partition_key)
             .bind(exec_uuid)
             .fetch_optional(self.pool())

@@ -503,7 +503,7 @@ pub async fn tail_stream(
              AND (ts_ms, seq) > ($4, $5) {visibility_filter} \
              ORDER BY ts_ms, seq LIMIT $6"
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(pkey)
             .bind(eid_uuid)
             .bind(aidx)

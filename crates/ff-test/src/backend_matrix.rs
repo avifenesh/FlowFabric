@@ -358,7 +358,8 @@ async fn truncate_postgres(pool: &PgPool) {
             .await
             .unwrap_or(None);
         if exists.is_some() {
-            let _ = sqlx::query(&format!("TRUNCATE {t} RESTART IDENTITY CASCADE"))
+            let sql = format!("TRUNCATE {t} RESTART IDENTITY CASCADE");
+            let _ = sqlx::query(sqlx::AssertSqlSafe(sql))
                 .execute(pool)
                 .await;
         }

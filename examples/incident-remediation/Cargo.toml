@@ -37,7 +37,7 @@ ff-backend-valkey = { path = "../../crates/ff-backend-valkey" }
 # `promote_to_runnable` + `force_lease_expired` helpers (the dev-only
 # analogue of what the Valkey/PG scheduler + scanner supervisor do).
 # Mirrors `examples/ff-dev`.
-sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "macros", "uuid"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "runtime-tokio", "macros", "uuid"] }
 
 anyhow = "1"
 clap = { version = "4", features = ["derive"] }

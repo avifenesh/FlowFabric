@@ -1311,7 +1311,7 @@ pub(super) async fn trim_retention_impl(
             "DELETE FROM {} WHERE partition_key = $1 AND execution_id = ANY($2::uuid[])",
             table
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(partition_key)
             .bind(&eids)
             .execute(&mut *tx)
@@ -1324,7 +1324,7 @@ pub(super) async fn trim_retention_impl(
             "DELETE FROM {} WHERE partition_key = $1 AND execution_id = ANY($2::text[])",
             table
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(partition_key)
             .bind(&eid_texts)
             .execute(&mut *tx)

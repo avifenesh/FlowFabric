@@ -465,7 +465,7 @@ pub async fn list_edges(
          WHERE partition_key = $1 AND flow_id = $2 AND {column_filter} = $3 \
          ORDER BY edge_id"
     );
-    let rows = sqlx::query(&sql)
+    let rows = sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(part)
         .bind(flow_uuid)
         .bind(subject_uuid)
@@ -657,7 +657,7 @@ async fn cancel_flow_once(
             "SELECT execution_id FROM ff_exec_core \
              WHERE partition_key = $1 AND flow_id = $2 AND {state_filter}"
         );
-        sqlx::query(&sql)
+        sqlx::query(sqlx::AssertSqlSafe(sql))
             .bind(part)
             .bind(flow_uuid)
             .fetch_all(&mut *tx)

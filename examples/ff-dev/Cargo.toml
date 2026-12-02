@@ -24,7 +24,7 @@ ff-backend-sqlite = { path = "../../crates/ff-backend-sqlite" }
 # freshly-seeded row into the `runnable` shape the claim path expects
 # (see the helper rustdoc for the rationale). Real consumers relying
 # on the scheduler + scanner supervisor never need this.
-sqlx = { version = "0.8", default-features = false, features = ["sqlite", "runtime-tokio", "macros", "uuid"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["sqlite", "runtime-tokio", "macros", "uuid"] }
 
 anyhow = "1"
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }

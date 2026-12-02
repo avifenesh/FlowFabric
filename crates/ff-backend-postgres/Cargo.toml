@@ -34,14 +34,14 @@ observability = ["ff-observability/enabled"]
 # Wave 0: `core`, `suspension`, `budget` match ff-backend-valkey's
 # ff-core feature set so the Postgres backend honours the same
 # `EngineBackend` method surface.
-ff-core = { version = "0.15.0", path = "../ff-core", default-features = false, features = ["core", "suspension"] }
+ff-core = { version = "0.16.0", path = "../ff-core", default-features = false, features = ["core", "suspension"] }
 # Always-present observability shim (no-op unless `observability`
 # feature flips the shim to real OTEL). Mirrors ff-backend-valkey.
 ff-observability = { workspace = true }
 
 # Postgres transport. sqlx with tokio-rustls + the macros feature
 # (enables `sqlx::migrate!` compile-time migration loading).
-sqlx = { workspace = true, features = ["postgres", "runtime-tokio-rustls", "macros", "migrate", "uuid", "json"] }
+sqlx = { workspace = true, features = ["postgres", "runtime-tokio", "tls-rustls-ring-webpki", "macros", "migrate", "uuid", "json"] }
 
 async-trait = { workspace = true }
 tokio = { workspace = true }

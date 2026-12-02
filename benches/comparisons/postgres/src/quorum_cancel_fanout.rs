@@ -60,7 +60,7 @@ async fn seed_flow_with_siblings(pool: &PgPool, n: usize) -> Result<FlowId> {
             part, b + 1, flow_uuid, b + 2, created,
         ));
     }
-    let mut stmt = sqlx::query(&q);
+    let mut stmt = sqlx::query(sqlx::AssertSqlSafe(q));
     for id in &ids {
         stmt = stmt.bind(id).bind(&lane);
     }

@@ -133,10 +133,16 @@ async fn count_outbox(
     table: &str,
     exec_uuid: Uuid,
 ) -> i64 {
-    let sql = format!(
-        "SELECT COUNT(*) FROM {table} WHERE execution_id = ?1 AND partition_key = 0"
-    );
-    sqlx::query_scalar::<_, i64>(&sql)
+    let sql = match table {
+        "ff_operator_event" => {
+            "SELECT COUNT(*) FROM ff_operator_event WHERE execution_id = ?1 AND partition_key = 0"
+        }
+        "ff_lease_event" => {
+            "SELECT COUNT(*) FROM ff_lease_event WHERE execution_id = ?1 AND partition_key = 0"
+        }
+        _ => panic!("unknown fixture table {table}"),
+    };
+    sqlx::query_scalar::<_, i64>(sql)
         .bind(exec_uuid.to_string())
         .fetch_one(b.pool_for_test())
         .await

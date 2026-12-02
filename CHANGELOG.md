@@ -5,6 +5,14 @@ follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
 
+### Breaking
+
+- FlowFabric 0.16 uses SQLx 0.9.1 for PostgreSQL and SQLite. Applications
+  passing SQLx pools or errors across a FlowFabric API must update their
+  direct SQLx dependency. The SQLite backend bundles SQLite 3.54 or newer
+  to address RUSTSEC-2026-0459. See the
+  [SQLx migration guide](docs/CONSUMER_MIGRATION_0.16_sqlx.md).
+
 ### Added
 
 - **`ff_sdk::runtime` handler-DI surface (#331).** New opt-in module

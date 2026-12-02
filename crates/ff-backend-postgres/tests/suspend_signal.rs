@@ -100,7 +100,7 @@ async fn setup_or_skip() -> Option<PgPool> {
     // Unique schema per test invocation. `simple()` avoids hyphens so
     // the identifier stays unquoted-safe.
     let schema = format!("ffpg_test_{}", Uuid::new_v4().simple());
-    sqlx::query(&format!("CREATE SCHEMA {schema}"))
+    sqlx::query(sqlx::AssertSqlSafe(format!("CREATE SCHEMA {schema}")))
         .execute(&bootstrap)
         .await
         .expect("create per-test schema");
@@ -108,10 +108,10 @@ async fn setup_or_skip() -> Option<PgPool> {
     // migrated table definition via `LIKE ... INCLUDING ALL`. This
     // picks up any future column / index / constraint changes to the
     // keystore without a parallel DDL edit here.
-    sqlx::query(&format!(
+    sqlx::query(sqlx::AssertSqlSafe(format!(
         "CREATE TABLE {schema}.ff_waitpoint_hmac \
          (LIKE public.ff_waitpoint_hmac INCLUDING ALL)"
-    ))
+    )))
     .execute(&bootstrap)
     .await
     .expect("create per-test ff_waitpoint_hmac");
@@ -123,7 +123,7 @@ async fn setup_or_skip() -> Option<PgPool> {
         .after_connect(move |conn, _meta| {
             let schema = schema_for_hook.clone();
             Box::pin(async move {
-                sqlx::query(&format!("SET search_path TO {schema}, public"))
+                sqlx::query(sqlx::AssertSqlSafe(format!("SET search_path TO {schema}, public")))
                     .execute(conn)
                     .await?;
                 Ok(())

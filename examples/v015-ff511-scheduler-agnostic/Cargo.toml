@@ -16,7 +16,7 @@ ff-core = { path = "../../crates/ff-core" }
 ff-scheduler = { path = "../../crates/ff-scheduler" }
 
 anyhow = "1"
-sqlx = { version = "0.8", default-features = false, features = ["postgres", "runtime-tokio", "macros"] }
+sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "runtime-tokio", "macros"] }
 tokio = { version = "1", features = ["rt-multi-thread", "macros", "time"] }
 tracing = "0.1"
 tracing-subscriber = { version = "0.3", features = ["fmt", "env-filter"] }
