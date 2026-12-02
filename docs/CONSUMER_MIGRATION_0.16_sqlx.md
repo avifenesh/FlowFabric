@@ -20,7 +20,14 @@ sqlx = { version = "0.9.1", default-features = false, features = ["postgres", "r
 
 The `runtime-tokio` and `tls-rustls-ring-webpki` features replace the former
 `runtime-tokio-rustls` feature. Keep any SQL type features your application
-uses, such as `uuid` or `json`. For SQLite, use the `sqlite` and
+uses, such as `uuid` or `json`.
+
+FlowFabric 0.15 enabled the `chrono` codec through Cargo feature unification.
+Applications that bind or decode `chrono::DateTime` or `chrono::NaiveDateTime`
+must explicitly enable `sqlx/chrono` in 0.16. Add `"chrono"` to the `features`
+list on the application's direct `sqlx` dependency.
+
+For SQLite, use the `sqlite` and
 `runtime-tokio` features and update any direct `libsqlite3-sys` pin to
 `>=0.39, <0.41`. Regenerate the application lockfile and run its database
 tests.
