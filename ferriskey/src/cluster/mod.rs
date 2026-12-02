@@ -44,7 +44,7 @@ use crate::cluster::connections::{
 };
 use crate::cluster::routing::{
     self as cluster_routing, MultipleNodeRoutingInfo, Redirect, ResponsePolicy, Routable, Route,
-    RoutingInfo, ShardUpdateResult, SingleNodeRoutingInfo,
+    RoutingInfo, ShardUpdateResult, SingleNodeRoutingInfo, SlotAddr,
 };
 use crate::cluster::scan::{ClusterScanArgs, ScanStateRC, cluster_scan};
 use crate::cluster::slotmap::SlotMap;
@@ -914,6 +914,7 @@ impl<C> From<InternalSingleNodeRouting<C>> for InternalRoutingInfo<C> {
 pub(crate) enum InternalSingleNodeRouting<C> {
     #[default]
     Random,
+    RandomPrimary,
     SpecificNode(Route),
     ByAddress(String),
     Connection {
@@ -933,9 +934,7 @@ impl<C> From<SingleNodeRoutingInfo> for InternalSingleNodeRouting<C> {
             SingleNodeRoutingInfo::SpecificNode(route) => {
                 InternalSingleNodeRouting::SpecificNode(route)
             }
-            SingleNodeRoutingInfo::RandomPrimary => {
-                InternalSingleNodeRouting::SpecificNode(Route::new_random_primary())
-            }
+            SingleNodeRoutingInfo::RandomPrimary => InternalSingleNodeRouting::RandomPrimary,
             SingleNodeRoutingInfo::ByAddress { host, port } => {
                 InternalSingleNodeRouting::ByAddress(format!("{host}:{port}"))
             }
@@ -1635,6 +1634,7 @@ enum ConnectionCheck<C> {
     Found((Arc<str>, ConnectionFuture<C>)),
     OnlyAddress(String),
     RandomConnection,
+    RandomPrimary,
 }
 
 impl<C> ClusterConnInner<C>
@@ -3498,7 +3498,11 @@ where
                     // - For non-key-based commands, avoid attempting redirection to a random node
                     //   as it wouldn't result in MOVED hints and can lead to unwanted results
                     //   (e.g., sending management command to a different node than the user asked for); instead, raise the error.
-                    let mut conn_check = ConnectionCheck::RandomConnection;
+                    let mut conn_check = if route.slot_addr() == SlotAddr::Master {
+                        ConnectionCheck::RandomPrimary
+                    } else {
+                        ConnectionCheck::RandomConnection
+                    };
 
                     let routable_cmd = cmd.and_then(|cmd| Routable::command(&*cmd));
                     if routable_cmd.is_some()
@@ -3555,6 +3559,7 @@ where
                 }
             }
             InternalSingleNodeRouting::Random => ConnectionCheck::RandomConnection,
+            InternalSingleNodeRouting::RandomPrimary => ConnectionCheck::RandomPrimary,
             InternalSingleNodeRouting::Connection { address, conn } => {
                 return Ok((address, conn.await, false));
             }
@@ -3640,6 +3645,20 @@ where
                     )
                         .into());
                 }
+            }
+            ConnectionCheck::RandomPrimary => {
+                let (address, conn) = core
+                    .conn_lock
+                    .read()
+                    .all_primary_connections()
+                    .choose(&mut rand::rng())
+                    .ok_or_else(|| {
+                        Error::from((
+                            ErrorKind::AllConnectionsUnavailable,
+                            "No primary connection available",
+                        ))
+                    })?;
+                (address, conn.await)
             }
             ConnectionCheck::RandomConnection => {
                 let random_conn = core
@@ -4501,7 +4520,7 @@ where
         let route = route_for_pipeline(pipeline)?;
 
         // Fast path: same-slot pipeline dispatched directly to the node's mux connection.
-        if let Some(ref route) = route {
+        if let Some(SingleNodeRoutingInfo::SpecificNode(ref route)) = route {
             let conn_future = {
                 let container = match self.inner.conn_lock.try_read() {
                     Some(guard) => guard,
@@ -4537,7 +4556,7 @@ where
             pipeline,
             offset,
             count,
-            route.map(|r| Some(r).into()),
+            route,
             pipeline_retry_strategy,
         )
         .await
@@ -5501,7 +5520,8 @@ mod pipeline_routing_tests {
     use super::pipeline::PipelineResponses;
     use super::pipeline::route_for_pipeline;
     use crate::cluster::routing::{
-        AggregateOp, MultiSlotArgPattern, MultipleNodeRoutingInfo, ResponsePolicy, Route, SlotAddr,
+        AggregateOp, MultiSlotArgPattern, MultipleNodeRoutingInfo, ResponsePolicy, Route,
+        SingleNodeRoutingInfo, SlotAddr,
     };
     use crate::cmd::cmd;
     use crate::connection::MultiplexedConnection;
@@ -5520,7 +5540,7 @@ mod pipeline_routing_tests {
 
         assert_eq!(
             route_for_pipeline(&pipeline),
-            Ok(Some(Route::new(12182, SlotAddr::ReplicaOptional)))
+            Ok(Some(SingleNodeRoutingInfo::SpecificNode(Route::new(12182, SlotAddr::ReplicaOptional))))
         );
     }
 
@@ -5756,7 +5776,7 @@ mod pipeline_routing_tests {
 
         assert_eq!(
             route_for_pipeline(&pipeline),
-            Ok(Some(Route::new(12182, SlotAddr::Master)))
+            Ok(Some(SingleNodeRoutingInfo::SpecificNode(Route::new(12182, SlotAddr::Master))))
         );
     }
 
@@ -5776,6 +5796,39 @@ mod pipeline_routing_tests {
             route_for_pipeline(&pipeline).unwrap_err().kind(),
             crate::value::ErrorKind::CrossSlot
         );
+    }
+
+    #[test]
+    fn zero_key_functions_constrain_the_role_without_choosing_a_slot() {
+        let mut pipeline = crate::pipeline::Pipeline::new();
+        pipeline
+            .atomic()
+            .cmd("FCALL")
+            .arg("fixture")
+            .arg(0)
+            .cmd("FCALL")
+            .arg("fixture")
+            .arg(0);
+        assert_eq!(
+            route_for_pipeline(&pipeline),
+            Ok(Some(SingleNodeRoutingInfo::RandomPrimary))
+        );
+        pipeline.cmd("GET").arg("foo");
+        let primary = SingleNodeRoutingInfo::SpecificNode(Route::new(12182, SlotAddr::Master));
+        assert_eq!(route_for_pipeline(&pipeline), Ok(Some(primary.clone())));
+        let mut reversed = crate::pipeline::Pipeline::new();
+        reversed
+            .atomic()
+            .cmd("SET")
+            .arg("foo")
+            .arg("value")
+            .cmd("EVAL")
+            .arg("return 1")
+            .arg(0);
+        assert_eq!(route_for_pipeline(&reversed), Ok(Some(primary)));
+        let mut readonly = crate::pipeline::Pipeline::new();
+        readonly.atomic().cmd("FCALL_RO").arg("fixture").arg(0);
+        assert_eq!(route_for_pipeline(&readonly), Ok(None));
     }
 
     #[test]
@@ -5800,7 +5853,7 @@ mod pipeline_routing_tests {
 
         assert_eq!(
             route_for_pipeline(&pipeline),
-            Ok(Some(Route::new(12182, SlotAddr::Master)))
+            Ok(Some(SingleNodeRoutingInfo::SpecificNode(Route::new(12182, SlotAddr::Master))))
         );
     }
 }

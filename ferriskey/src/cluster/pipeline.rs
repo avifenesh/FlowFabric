@@ -925,43 +925,38 @@ fn get_original_cmd(
 
 pub(crate) fn route_for_pipeline(
     pipeline: &crate::pipeline::Pipeline,
-) -> Result<Option<Route>> {
-    fn route_for_command(cmd: &Cmd) -> Option<Route> {
-        match cluster_routing::RoutingInfo::for_routable(cmd) {
-            Some(cluster_routing::RoutingInfo::SingleNode(SingleNodeRoutingInfo::Random)) => None,
-            Some(cluster_routing::RoutingInfo::SingleNode(
-                SingleNodeRoutingInfo::SpecificNode(route),
-            )) => Some(route),
-            Some(cluster_routing::RoutingInfo::SingleNode(
-                SingleNodeRoutingInfo::RandomPrimary,
-            )) => Some(Route::new_random_primary()),
-            Some(cluster_routing::RoutingInfo::MultiNode(_)) => None,
-            Some(cluster_routing::RoutingInfo::SingleNode(SingleNodeRoutingInfo::ByAddress {
-                ..
-            })) => None,
-            None => None,
-        }
+) -> Result<Option<SingleNodeRoutingInfo>> {
+    if !pipeline.is_atomic() {
+        return Ok(None);
     }
-    if pipeline.is_atomic() {
-        pipeline
-            .cmd_iter()
-            .map(|cmd| route_for_command(cmd.as_ref()))
-            .try_fold(None, |chosen_route, next_cmd_route| {
-                match (chosen_route, next_cmd_route) {
-                    (None, _) => Ok(next_cmd_route),
-                    (_, None) => Ok(chosen_route),
-                    (Some(chosen_route), Some(next_cmd_route)) => {
-                        if chosen_route.slot() != next_cmd_route.slot() {
-                            Err((ErrorKind::CrossSlot, "Received crossed slots in pipeline").into())
-                        } else if chosen_route.slot_addr() == SlotAddr::ReplicaOptional {
-                            Ok(Some(next_cmd_route))
-                        } else {
-                            Ok(Some(chosen_route))
-                        }
+    let mut slot_route: Option<Route> = None;
+    let mut needs_primary = false;
+    for cmd in pipeline.cmd_iter() {
+        match RoutingInfo::for_routable(cmd.as_ref()) {
+            Some(SingleNode(SingleNodeRoutingInfo::RandomPrimary)) => needs_primary = true,
+            Some(SingleNode(SingleNodeRoutingInfo::SpecificNode(route))) => {
+                if let Some(chosen) = &slot_route {
+                    if chosen.slot() != route.slot() {
+                        return Err(
+                            (ErrorKind::CrossSlot, "Received crossed slots in pipeline").into()
+                        );
+                    }
+                    if chosen.slot_addr() != SlotAddr::ReplicaOptional {
+                        continue;
                     }
                 }
-            })
-    } else {
-        Ok(None)
+                slot_route = Some(route);
+            }
+            _ => {}
+        }
     }
+    Ok(match (slot_route, needs_primary) {
+        (Some(route), true) => Some(SingleNodeRoutingInfo::SpecificNode(Route::new(
+            route.slot(),
+            SlotAddr::Master,
+        ))),
+        (Some(route), false) => Some(SingleNodeRoutingInfo::SpecificNode(route)),
+        (None, true) => Some(SingleNodeRoutingInfo::RandomPrimary),
+        (None, false) => None,
+    })
 }
