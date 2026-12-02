@@ -32,7 +32,7 @@ ff-core = { version = "0.15.0", path = "../ff-core", default-features = false, f
 # SQLite transport. Bundled SQLite is deliberately selected to decouple
 # the backend from the operating distro's libsqlite3 version — RFC-023
 # §7.1 owner recommendation. JSON1 + RETURNING (>= 3.35) rely on this.
-sqlx = { workspace = true, features = ["sqlite", "runtime-tokio", "macros", "migrate", "json", "chrono", "uuid"] }
+sqlx = { workspace = true, features = ["sqlite", "runtime-tokio", "macros", "migrate", "json", "uuid"] }
 # Explicit `libsqlite3-sys` dep with the `bundled` feature enabled. sqlx
 # 0.8 does not expose a `sqlite-bundled` feature alias, so bundled-mode
 # has to be turned on via a direct dep + Cargo's feature unification.
