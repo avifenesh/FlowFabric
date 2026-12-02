@@ -5,7 +5,7 @@ use crate::cluster::routing::Route;
 use crate::cluster::routing::RoutingInfo;
 use crate::cluster::routing::SlotAddr;
 use crate::cluster::routing::{
-    MultipleNodeRoutingInfo, ResponsePolicy, SingleNodeRoutingInfo, command_for_multi_slot_indices,
+    MultipleNodeRoutingInfo, ResponsePolicy, SingleNodeRoutingInfo, tracked_command_for_multi_slot_indices,
 };
 use crate::cmd::Cmd;
 use crate::connection::ConnectionLike;
@@ -260,7 +260,7 @@ where
             lock.connection_for_route(route)
         };
         if let Some((address, conn)) = conn {
-            let new_cmd = Arc::new(command_for_multi_slot_indices(cmd.as_ref(), indices.iter()));
+            let new_cmd = Arc::new(tracked_command_for_multi_slot_indices(cmd.as_ref(), indices.iter()));
             add_command_to_node_pipeline_map(
                 pipelines_by_connection,
                 address,
@@ -917,7 +917,7 @@ fn get_original_cmd(
                 "IndexNotFoundInPipelineResponses".to_string(),
                 Some(format!("Inner index {inner_index} for multi-slot command {cmd:?} was not found in command slots {slots:?}")),
             ))?;
-            return Ok(command_for_multi_slot_indices(cmd.as_ref(), indices.1.iter()).into());
+            return Ok(tracked_command_for_multi_slot_indices(cmd.as_ref(), indices.1.iter()).into());
         }
     }
     Ok(cmd)

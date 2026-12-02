@@ -148,6 +148,7 @@ async fn try_redirect_to_known_node<C>(
     error: &Error,
     packed: bytes::Bytes,
     is_fenced: bool,
+    tracker: Option<crate::value::InflightRequestTracker>,
 ) -> Option<Result<Value>>
 where
     C: ConnectionLike + Clone + Send + Sync + 'static,
@@ -166,7 +167,7 @@ where
 
     let mut conn = conn_future.await;
 
-    Some(conn.send_packed_bytes(packed, is_fenced).await)
+    Some(conn.send_tracked_bytes(packed, is_fenced, tracker).await)
 }
 
 type SharedConnFuture<C> = futures::future::Shared<BoxFuture<'static, C>>;
@@ -376,7 +377,9 @@ where
         let packed = cmd.get_packed_command();
         let is_fenced = cmd.is_fenced();
         // Clone packed cheaply (Bytes is Arc-backed) so it's available for redirect.
-        let result = conn.send_packed_bytes(packed.clone(), is_fenced).await;
+        let result = conn
+            .send_tracked_bytes(packed.clone(), is_fenced, cmd.inflight_tracker.clone())
+            .await;
 
         match result {
             Ok(val) => Some(Ok(val)),
@@ -389,7 +392,9 @@ where
             }
             Err(ref e) if e.kind() == ErrorKind::Moved => {
                 // MOVED is safe to retry on the direct path — it's a single command.
-                try_redirect_to_known_node(&self.inner.conn_lock, e, packed, is_fenced).await
+                try_redirect_to_known_node(
+                    &self.inner.conn_lock, e, packed, is_fenced, cmd.inflight_tracker.clone(),
+                ).await
             }
             Err(_) => Some(result),
         }
@@ -524,6 +529,7 @@ where
             _ => CmdArg::Cmd {
                 packed: cmd.get_packed_command(),
                 is_fenced: cmd.is_fenced(),
+                tracker: cmd.inflight_tracker.clone(),
                 routing: routing.into(),
             },
         };
@@ -958,6 +964,7 @@ enum CmdArg<C> {
     Cmd {
         packed: bytes::Bytes,
         is_fenced: bool,
+        tracker: Option<crate::value::InflightRequestTracker>,
         routing: InternalRoutingInfo<C>,
     },
     /// Multi-node command: needs the full Cmd for fan-out splitting.
@@ -3000,7 +3007,7 @@ where
                             .connection_for_route(route)
                             .map(|tuple| {
                                 let new_cmd =
-                                    crate::cluster::routing::command_for_multi_slot_indices(
+                                    crate::cluster::routing::tracked_command_for_multi_slot_indices(
                                         cmd.as_ref(),
                                         indices.iter(),
                                     );
@@ -3024,6 +3031,7 @@ where
     async fn try_packed_request(
         packed: bytes::Bytes,
         is_fenced: bool,
+        tracker: Option<crate::value::InflightRequestTracker>,
         routing: InternalRoutingInfo<C>,
         core: Core<C>,
     ) -> OperationResult {
@@ -3051,7 +3059,9 @@ where
             // to prevent interleaving on the shared multiplexed connection.
             let mut pipeline = crate::pipeline::Pipeline::with_capacity(2);
             pipeline.add_command(crate::cmd::cmd("ASKING"));
-            pipeline.add_command(crate::cmd::Cmd::from_packed_command(packed));
+            let mut command = crate::cmd::Cmd::from_packed_command(packed);
+            command.inflight_tracker = tracker;
+            pipeline.add_command(command);
             let mut results = conn
                 .req_packed_commands(&pipeline, 1, 1, None)
                 .await
@@ -3079,7 +3089,7 @@ where
                     )
                 })
         } else {
-            conn.send_packed_bytes(packed, is_fenced)
+            conn.send_tracked_bytes(packed, is_fenced, tracker)
                 .await
                 .map(Response::Single)
                 .map_err(|err| {
@@ -3218,8 +3228,9 @@ where
             CmdArg::Cmd {
                 packed,
                 is_fenced,
+                tracker,
                 routing,
-            } => Self::try_packed_request(packed, is_fenced, routing, core).await,
+            } => Self::try_packed_request(packed, is_fenced, tracker, routing, core).await,
             CmdArg::MultiCmd { cmd, routing } => Self::try_cmd_request(cmd, routing, core).await,
             CmdArg::Pipeline {
                 pipeline,
@@ -4897,6 +4908,7 @@ mod retry_state_machine_tests {
         CmdArg::Cmd {
             packed: cmd("PING").get_packed_command(),
             is_fenced: false,
+            tracker: None,
             routing: InternalRoutingInfo::SingleNode(InternalSingleNodeRouting::Random),
         }
     }

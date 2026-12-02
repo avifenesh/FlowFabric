@@ -34,7 +34,7 @@ pub struct Cmd {
     /// Inflight slot tracker. When set, the slot is released when the last
     /// clone of this Cmd (or its Arc) is dropped. Used to decouple user-facing
     /// timeout from internal pipeline cleanup.
-    inflight_tracker: Option<crate::value::InflightRequestTracker>,
+    pub(crate) inflight_tracker: Option<crate::value::InflightRequestTracker>,
     /// When true, `data` already contains fully-serialized RESP bytes and
     /// `write_packed_command` emits them verbatim (no re-serialization).
     pre_packed: bool,

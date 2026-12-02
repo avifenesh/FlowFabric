@@ -71,6 +71,7 @@ impl ResponseAggregate {
 
 struct InFlight {
     output: PipelineOutput,
+    _slots: ReplySlots,
     response_aggregate: ResponseAggregate,
     is_fenced: bool,
     fenced_result: Option<Result<Value>>,
@@ -80,10 +81,29 @@ struct InFlight {
 struct PipelineMessage<S> {
     input: S,
     output: PipelineOutput,
+    slots: ReplySlots,
     // If `None`, this is a single request, not a pipeline of multiple requests.
     pipeline_response_count: Option<usize>,
     is_transaction: bool,
     is_fenced: bool,
+}
+
+// Single commands keep their slot inline. A pipeline can contain several
+// tracked commands when a cluster request is split or retried.
+struct ReplySlots {
+    _first: Option<crate::value::InflightRequestTracker>,
+    _others: Vec<crate::value::InflightRequestTracker>,
+}
+
+impl ReplySlots {
+    fn from_trackers(
+        mut trackers: impl Iterator<Item = crate::value::InflightRequestTracker>,
+    ) -> Self {
+        Self {
+            _first: trackers.next(),
+            _others: trackers.collect(),
+        }
+    }
 }
 
 /// Wrapper around a `Stream + Sink` where each item sent through the `Sink` results in one or more
@@ -393,6 +413,7 @@ where
         PipelineMessage {
             input,
             output,
+            slots,
             pipeline_response_count,
             is_transaction,
             is_fenced,
@@ -427,6 +448,7 @@ where
                     ResponseAggregate::new(pipeline_response_count, is_transaction);
                 let entry = InFlight {
                     output,
+                    _slots: slots,
                     response_aggregate,
                     is_fenced,
                     fenced_result: None,
@@ -520,8 +542,17 @@ where
         item: SinkItem,
         timeout: Duration,
         is_fenced: bool,
+        tracker: Option<crate::value::InflightRequestTracker>,
     ) -> Result<Value> {
-        self.send_recv(item, None, timeout, true, is_fenced).await
+        self.send_recv(
+            item,
+            None,
+            timeout,
+            true,
+            is_fenced,
+            ReplySlots::from_trackers(tracker.into_iter()),
+        )
+        .await
     }
 
     async fn send_recv(
@@ -532,6 +563,7 @@ where
         timeout: Duration,
         is_atomic: bool,
         is_fenced: bool,
+        slots: ReplySlots,
     ) -> Result<Value> {
         let (sender, receiver) = oneshot::channel();
 
@@ -540,6 +572,7 @@ where
                 input,
                 pipeline_response_count,
                 output: sender,
+                slots,
                 is_transaction: is_atomic,
                 is_fenced,
             })
@@ -696,6 +729,7 @@ impl MultiplexedConnection {
                 cmd.get_packed_command(),
                 self.response_timeout,
                 cmd.is_fenced(),
+                cmd.inflight_tracker.clone(),
             )
             .await;
         if self.protocol != ProtocolVersion::RESP2
@@ -728,6 +762,7 @@ impl MultiplexedConnection {
                 self.response_timeout,
                 cmd.is_atomic(),
                 false,
+                ReplySlots::from_trackers(cmd.cmd_iter().filter_map(|cmd| cmd.inflight_tracker.clone())),
             )
             .await;
 
@@ -882,9 +917,18 @@ impl ConnectionLike for MultiplexedConnection {
         packed: bytes::Bytes,
         is_fenced: bool,
     ) -> Result<Value> {
+        self.send_tracked_bytes(packed, is_fenced, None).await
+    }
+
+    async fn send_tracked_bytes(
+        &mut self,
+        packed: bytes::Bytes,
+        is_fenced: bool,
+        tracker: Option<crate::value::InflightRequestTracker>,
+    ) -> Result<Value> {
         let result = self
             .pipeline
-            .send_single(packed, self.response_timeout, is_fenced)
+            .send_single(packed, self.response_timeout, is_fenced, tracker)
             .await;
         if self.protocol != ProtocolVersion::RESP2
             && let Err(e) = &result

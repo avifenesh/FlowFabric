@@ -664,7 +664,7 @@ jobs:
       - name: Check each feature independently
         env:
           CRATE: ${{ matrix.crate }}
-        run: cargo hack check --locked -p "$CRATE" --each-feature --no-dev-deps --exclude-features default
+        run: cargo hack check --locked -p "$CRATE" --each-feature --exclude-features default
 
   # RFC-023 Phase 4a — ff-core feature-leak guard. The agnostic-SDK
   # compile anchor (`ff-sdk --no-default-features --features sqlite`)

@@ -137,6 +137,18 @@ where
     new_cmd
 }
 
+pub(crate) fn tracked_command_for_multi_slot_indices<'a, 'b>(
+    original: &'a Cmd,
+    indices: impl Iterator<Item = &'b usize> + 'a,
+) -> Cmd
+where
+    'b: 'a,
+{
+    let mut cmd = command_for_multi_slot_indices(original, indices);
+    cmd.inflight_tracker.clone_from(&original.inflight_tracker);
+    cmd
+}
+
 /// Aggreagte numeric responses.
 pub fn aggregate(values: Vec<Value>, op: AggregateOp) -> Result<Value> {
     let initial_value = match op {

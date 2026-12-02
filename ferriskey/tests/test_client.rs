@@ -335,6 +335,46 @@ pub(crate) mod shared_client_tests {
         });
     }
 
+    #[test]
+    fn cancelled_blocking_command_keeps_its_slot_until_the_reply() {
+        block_on_all(async {
+            let mut basics = setup_test_basics(false, TestConfiguration::default()).await;
+            let mut control = create_client(&basics.server, TestConfiguration::default()).await;
+            let observer = basics.client.clone();
+            let initial = observer.available_inflight_count();
+            let mut blocking = cmd("BLPOP");
+            blocking.arg("slot-drain-test").arg(30);
+            let mut dispatch = basics.client.send_command(&mut blocking, None);
+            let deadline = std::time::Duration::from_secs(5);
+            tokio::select! {
+                result = &mut dispatch => panic!("BLPOP returned before cancellation: {result:?}"),
+                result = tokio::time::timeout(deadline, async {
+                    let mut interval = tokio::time::interval(std::time::Duration::from_millis(10));
+                    loop {
+                        interval.tick().await;
+                        let reply = control.send_command(cmd("INFO").arg("clients"), None).await.unwrap();
+                        if String::from_value(&reply).unwrap().lines().any(|line| line == "blocked_clients:1") {
+                            break;
+                        }
+                    }
+                }) => result.expect("the server should be waiting on BLPOP"),
+            }
+            drop(dispatch);
+            assert_eq!(observer.available_inflight_count(), initial - 1);
+            control
+                .send_command(cmd("LPUSH").arg("slot-drain-test").arg("done"), None)
+                .await
+                .unwrap();
+            tokio::time::timeout(deadline, async {
+                while observer.available_inflight_count() != initial {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+            .expect("the drained reply should release its slot");
+        });
+    }
+
     #[rstest]
     #[serial_test::serial]
     #[timeout(SHORT_CLUSTER_TEST_TIMEOUT)]

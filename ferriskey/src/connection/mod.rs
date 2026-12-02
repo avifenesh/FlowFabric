@@ -94,6 +94,21 @@ pub trait ConnectionLike: Send {
         }
     }
 
+    /// Keep the request slot until the packed send finishes. Multiplexed
+    /// connections transfer it to the queue that drains the server reply.
+    fn send_tracked_bytes<'a>(
+        &'a mut self,
+        packed: bytes::Bytes,
+        is_fenced: bool,
+        tracker: Option<crate::value::InflightRequestTracker>,
+    ) -> impl Future<Output = Result<Value>> + Send + 'a {
+        async move {
+            let result = self.send_packed_bytes(packed, is_fenced).await;
+            drop(tracker);
+            result
+        }
+    }
+
     /// Returns the database this connection is bound to.  Note that this
     /// information might be unreliable because it's initially cached and
     /// also might be incorrect if the connection like object is not
